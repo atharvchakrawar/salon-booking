@@ -37,3 +37,41 @@
 - `.gitignore` — tells Git to ignore `node_modules/`, `.next/`, and real `.env*` files (but allow `.env.example`).
 - `.env.example` — safe list of environment variable names with no real secrets.
 - `PROMPT.md` — our full project plan and rules.
+
+---
+
+## Phase 1: Frontend (Fake Data Only)
+
+### What we learned
+- **Components & JSX:** Reusable functions returning HTML-like markup inside `.tsx` files (`className` instead of `class`).
+- **Props:** Inputs passed into a component (for example `<ServiceCard service={service} />`).
+- **State (`useState`):** Memory inside a browser-side component (`"use client"`). Changing state (category filters, booking form inputs, mobile menu, reschedule panels) redraws just what changed.
+- **Server vs. Client Components:** Next.js pages are Server Components by default; interactive pieces start with `"use client";`.
+- **Loading, error & empty states:** Always handle waiting (`isSubmitting`), broken submissions (error banner + validation), and empty lists (`bookings.length === 0`).
+- **Responsive design:** Tailwind breakpoints (`sm:`, `md:`, `lg:`) adapt layouts from phone width up to wide desktops.
+- **Editorial motion & accessibility:**
+  - `useRef` + `requestAnimationFrame` for smooth scroll-bound transforms (`TravellingScissors`, `SpreadWordmark`) without re-rendering React on every pixel.
+  - `IntersectionObserver` + `path.getTotalLength()` / `strokeDashoffset` for self-drawing SVG lines (`CutDemonstration`).
+  - `prefers-reduced-motion: reduce` hides/disables motion safely, and `.motion-ok` scopes reveal animations so content never stays hidden.
+
+### Why we built the UI with fake data first
+- It lets us design and test every screen, button, form, and state quickly without juggling database errors, logins, or payments at the same time.
+- Notice the limitation: refreshing the browser resets every change because nothing is stored in a database yet (we fix that in Phase 2!).
+
+### How data flows right now
+`src/lib/mock-data.ts` (static TypeScript arrays) -> React components -> browser `useState` memory. No HTTP API calls and no database reads/writes yet.
+
+### Key files
+- `src/lib/mock-data.ts` — TypeScript types, salon info, services, dates, slots, cut variants, and sample bookings.
+- `src/app/globals.css` & `src/app/layout.tsx` — warm stationery palette (`#EFE9DD`, `#E5DED0`, `#141C2B`, `#2C4A8F` text/rules only), `Newsreader` + `Courier Prime` fonts, zero border-radius.
+- `src/components/Navbar.tsx` & `src/components/Footer.tsx` — fixed translucent nav and minimal hairline footer.
+- `src/components/TravellingScissors.tsx` — fixed SVG salon shears travelling along viewport `%` keyframes on scroll.
+- `src/components/SpreadWordmark.tsx` — full-width cropped `AURASTUDIO` wordmark spreading on scroll.
+- `src/components/CutDemonstration.tsx` — variant picker (`aria-pressed`) + self-drawing `#2C4A8F` cut geometry SVG.
+- `src/components/MotionController.tsx` — reduced-motion guard and one-time scroll reveals.
+- `src/app/page.tsx` — 6-section landing page.
+- `src/app/services/page.tsx` & `src/components/ServicesCatalog.tsx` — category filter & tariff grid.
+- `src/app/book/page.tsx` & `src/components/BookingForm.tsx` — interactive booking form with validation, loading state, simulated error toggle, and receipt.
+- `src/app/bookings/page.tsx` & `src/components/BookingsManager.tsx` — reschedule, cancel, and empty-state preview.
+- `src/app/login/page.tsx` & `src/components/AuthForm.tsx` — Sign In / Create Account tabs preview.
+- `src/app/admin/page.tsx` & `src/components/AdminPreview.tsx` — KPI strip, bookings table, and tariff overview preview.

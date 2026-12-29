@@ -1,26 +1,107 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --ground: #efe9dd;
+  --ground-secondary: #e5ded0;
+  --ink: #141c2b;
+  --ink-secondary: #4a5364;
+  --muted: #767e8c;
+  --accent: #2c4a8f;
+  --hairline: rgba(20, 28, 43, 0.16);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ground: var(--ground);
+  --color-ground-secondary: var(--ground-secondary);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-hairline: var(--hairline);
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-mono: var(--font-courier-prime), "Courier New", monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+html {
+  background-color: var(--ground);
+  color: var(--ink);
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-courier-prime), "Courier New", monospace;
+  overflow-x: clip;
+}
+
+/* Typewriter body copy styling */
+.mono-copy {
+  font-family: var(--font-courier-prime), "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.9;
+  letter-spacing: 0.08em;
+}
+
+.mono-label {
+  font-family: var(--font-courier-prime), "Courier New", monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Editorial serif heading styling */
+.serif-heading {
+  font-family: var(--font-newsreader), Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.serif-accent {
+  font-style: italic;
+  color: var(--accent);
+}
+
+/* Reveal rules scoped strictly to .motion-ok (added only when reduced motion is off) */
+.motion-ok .reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.motion-ok .reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Hero load reveal (plays immediately on load, never on IntersectionObserver) */
+@keyframes hero-settle {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.motion-ok .hero-load {
+  animation: hero-settle 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .travelling-scissors {
+    display: none !important;
+  }
 }
