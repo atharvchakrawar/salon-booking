@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getServerSession } from "@/lib/session";
 import { updateServiceSchema } from "@/lib/validators";
 
 interface RouteContext {
@@ -26,9 +27,20 @@ export async function GET(_request: NextRequest, context: RouteContext) {
   }
 }
 
-// PATCH /api/services/:id
+// PATCH /api/services/:id (Admin only)
 export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+    if (session.user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Admin access required." },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const body = await request.json().catch(() => null);
     if (!body) {
@@ -69,9 +81,20 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 }
 
-// DELETE /api/services/:id
+// DELETE /api/services/:id (Admin only)
 export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+    if (session.user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Admin access required." },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const existing = await prisma.service.findUnique({
       where: { id },

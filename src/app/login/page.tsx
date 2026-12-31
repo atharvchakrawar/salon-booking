@@ -12,8 +12,8 @@ export default function LoginPage() {
           Enter the <span className="serif-accent">studio ledger</span>.
         </h1>
         <p className="mono-copy mt-3 text-ink-secondary">
-          UI preview only — Better Auth login sessions, cookies, and password
-          hashing are built in Phase 4.
+          Sign in or create a customer account. Passwords are hashed and
+          sessions use signed HttpOnly cookies.
         </p>
       </div>
 

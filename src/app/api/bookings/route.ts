@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BookingStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getServerSession } from "@/lib/session";
 import { createBookingSchema } from "@/lib/validators";
 
-// GET /api/bookings
+// GET /api/bookings (Admin sees all; Customer sees only their own)
 export async function GET() {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
+    const isAdmin = session.user.role === "ADMIN";
+
     const bookings = await prisma.booking.findMany({
+      where: isAdmin ? undefined : { userId: session.user.id },
       include: {
         service: {
           select: { id: true, name: true, category: true, durationMinutes: true },
@@ -31,9 +40,17 @@ export async function GET() {
   }
 }
 
-// POST /api/bookings
+// POST /api/bookings (Requires logged-in user; attaches session.user.id)
 export async function POST(request: NextRequest) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Please sign in before booking a chair." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json(
@@ -53,8 +70,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { serviceId, slotId, customerName, customerEmail, customerPhone } =
-      parsed.data;
+    const { serviceId, slotId, customerName, customerPhone } = parsed.data;
 
     // 1. Always look up the real service & price on the server (never trust client price).
     const service = await prisma.service.findFirst({
@@ -85,16 +101,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Find or create customer user (Phase 4 replaces this with Better Auth session user).
-    const normalizedEmail = customerEmail.toLowerCase();
-    const user = await prisma.user.upsert({
-      where: { email: normalizedEmail },
-      update: { name: customerName, phone: customerPhone },
-      create: {
-        email: normalizedEmail,
-        name: customerName,
-        phone: customerPhone,
-      },
+    // 3. Keep logged-in user's contact phone/name updated, always linking to session.user.id.
+    await prisma.user.update({
+      where: { id: session.user.id },
+      data: { name: customerName, phone: customerPhone },
     });
 
     const reference = `BK-${Date.now().toString().slice(-6)}`;
@@ -103,7 +113,7 @@ export async function POST(request: NextRequest) {
     const booking = await prisma.booking.create({
       data: {
         reference,
-        userId: user.id,
+        userId: session.user.id,
         serviceId: service.id,
         slotId: slot.id,
         priceInr: service.priceInr,

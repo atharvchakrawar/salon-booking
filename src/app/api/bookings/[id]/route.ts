@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getServerSession } from "@/lib/session";
 import { updateBookingSchema } from "@/lib/validators";
 
 interface RouteContext {
@@ -18,9 +19,14 @@ const BOOKING_INCLUDE = {
   },
 } as const;
 
-// GET /api/bookings/:id
+// GET /api/bookings/:id (Owner or Admin only)
 export async function GET(_request: NextRequest, context: RouteContext) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
     const { id } = await context.params;
     const booking = await prisma.booking.findUnique({
       where: { id },
@@ -29,6 +35,12 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 
     if (!booking) {
       return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+    }
+
+    const isOwner = booking.userId === session.user.id;
+    const isAdmin = session.user.role === "ADMIN";
+    if (!isOwner && !isAdmin) {
+      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
 
     return NextResponse.json({ booking }, { status: 200 });
@@ -41,9 +53,14 @@ export async function GET(_request: NextRequest, context: RouteContext) {
   }
 }
 
-// PATCH /api/bookings/:id (reschedule slot or update status)
+// PATCH /api/bookings/:id (Owner can reschedule/cancel; only Admin can confirm)
 export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
     const { id } = await context.params;
     const body = await request.json().catch(() => null);
     if (!body) {
@@ -67,6 +84,19 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const existing = await prisma.booking.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+    }
+
+    const isOwner = existing.userId === session.user.id;
+    const isAdmin = session.user.role === "ADMIN";
+    if (!isOwner && !isAdmin) {
+      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    }
+
+    if (parsed.data.status === "CONFIRMED" && !isAdmin) {
+      return NextResponse.json(
+        { error: "Only an admin can manually confirm a booking." },
+        { status: 403 }
+      );
     }
 
     if (parsed.data.slotId && parsed.data.slotId !== existing.slotId) {
@@ -105,9 +135,20 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 }
 
-// DELETE /api/bookings/:id
+// DELETE /api/bookings/:id (Admin only)
 export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+    if (session.user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Admin access required." },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const existing = await prisma.booking.findUnique({ where: { id } });
 

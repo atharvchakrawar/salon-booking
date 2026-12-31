@@ -125,3 +125,28 @@
 - `src/app/api/bookings/route.ts` — `GET` and `POST /api/bookings`.
 - `src/app/api/bookings/[id]/route.ts` — `GET`, `PATCH` (reschedule / status), `DELETE`.
 - `src/app/page.tsx`, `ServicesCatalog.tsx`, `BookingForm.tsx`, `BookingsManager.tsx`, `AdminPreview.tsx` — connected to live Neon data.
+
+---
+
+## Phase 4: Authentication & Authorization (Better Auth)
+
+### What we learned
+- **Authentication vs. Authorization:**
+  - **Authentication** verifies *who* you are (email + password login).
+  - **Authorization** checks *what* you are allowed to do (`CUSTOMER` vs `ADMIN`, or checking `booking.userId === session.user.id`).
+- **Password hashing:** Better Auth hashes passwords one-way before storing them in the `Account` table — plain passwords are never saved.
+- **Sessions & Cookies:** Logging in creates a `Session` row in Neon and sends a signed `HttpOnly` cookie to the browser so JavaScript cannot steal it.
+- **Role safety (`input: false`):** We set `input: false` on `role` in `src/lib/auth.ts` so nobody can send `{ role: "ADMIN" }` during public signup.
+- **Server-side checks:** Pages (`/bookings`, `/admin`) and API routes (`/api/bookings`, `/api/services` writes) verify `getServerSession()` on the server (`401` if not logged in, `403` if wrong role/owner).
+
+### How data flows
+`Browser (/login)` -> `POST /api/auth/sign-in/email` -> `Better Auth checks hashed password in Neon` -> `creates Session row + sets HttpOnly cookie` -> `subsequent requests automatically send cookie` -> `server verifies session & role`.
+
+### Key files
+- `prisma/schema.prisma` — added `Session`, `Account`, `Verification` tables and `emailVerified` / `image` on `User`.
+- `src/lib/auth.ts` & `src/lib/auth-client.ts` — Better Auth server & browser helpers.
+- `src/lib/session.ts` — `getServerSession()` helper for Server Components & API routes.
+- `src/app/api/auth/[...all]/route.ts` — Better Auth catch-all API endpoint.
+- `src/components/AuthForm.tsx`, `src/app/login/page.tsx`, `src/app/reset-password/page.tsx` — Sign In, Create Account, Forgot Password, and Reset Password UI.
+- `src/components/Navbar.tsx` — session-aware user name, Sign Out, and admin-only Admin link.
+- `src/app/bookings/page.tsx`, `src/app/admin/page.tsx`, `src/app/api/bookings/**`, `src/app/api/services/**` — protected by session, ownership, and role checks.

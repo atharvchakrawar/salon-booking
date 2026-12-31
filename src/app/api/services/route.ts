@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ServiceCategory } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getServerSession } from "@/lib/session";
 import {
   createServiceSchema,
   serviceCategorySchema,
@@ -43,9 +44,20 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/services (creates a new service — will be admin-locked in Phase 4)
+// POST /api/services (Admin only)
 export async function POST(request: NextRequest) {
   try {
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+    if (session.user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Admin access required." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json(

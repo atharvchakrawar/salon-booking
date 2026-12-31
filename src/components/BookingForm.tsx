@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ServiceItem } from "@/components/ServiceCard";
+import { useSession } from "@/lib/auth-client";
 import { AVAILABLE_DATES, formatInr } from "@/lib/mock-data";
 
 interface SlotItem {
@@ -28,6 +29,7 @@ interface Confirmation {
 }
 
 export function BookingForm({ initialServiceId }: BookingFormProps) {
+  const { data: session, isPending: sessionLoading } = useSession();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
@@ -43,6 +45,11 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  const effectiveName = customerName || session?.user?.name || "";
+  const effectiveEmail = customerEmail || session?.user?.email || "";
+  const effectivePhone =
+    customerPhone || (session?.user as { phone?: string } | undefined)?.phone || "";
 
   // Load real services from GET /api/services
   useEffect(() => {
@@ -137,9 +144,9 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
         body: JSON.stringify({
           serviceId,
           slotId,
-          customerName,
-          customerEmail,
-          customerPhone,
+          customerName: effectiveName,
+          customerEmail: effectiveEmail,
+          customerPhone: effectivePhone,
         }),
       });
 
@@ -333,7 +340,7 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
             <input
               id="guest-name"
               type="text"
-              value={customerName}
+              value={effectiveName}
               onChange={(e) => setCustomerName(e.target.value)}
               placeholder="e.g. Aarav Mehta"
               className="mono-copy mt-2 w-full border border-hairline bg-ground px-4 py-3 text-ink outline-none placeholder:text-muted/70 focus:border-accent"
@@ -351,7 +358,7 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
               <input
                 id="guest-email"
                 type="email"
-                value={customerEmail}
+                value={effectiveEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 placeholder="aarav@example.com"
                 className="mono-copy mt-2 w-full border border-hairline bg-ground px-4 py-3 text-ink outline-none placeholder:text-muted/70 focus:border-accent"
@@ -368,13 +375,24 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
               <input
                 id="guest-phone"
                 type="tel"
-                value={customerPhone}
+                value={effectivePhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="+91 98765 43210"
                 className="mono-copy mt-2 w-full border border-hairline bg-ground px-4 py-3 text-ink outline-none placeholder:text-muted/70 focus:border-accent"
               />
             </div>
           </div>
+
+          {!sessionLoading && !session && (
+            <div className="border border-hairline bg-ground-secondary/60 px-4 py-3">
+              <p className="mono-copy text-ink">
+                You must be signed in to reserve a chair.{" "}
+                <Link href="/login" className="text-accent underline">
+                  Sign in or create an account →
+                </Link>
+              </p>
+            </div>
+          )}
         </fieldset>
 
         {/* Inline Error Message */}
