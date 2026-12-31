@@ -75,3 +75,30 @@
 - `src/app/bookings/page.tsx` & `src/components/BookingsManager.tsx` — reschedule, cancel, and empty-state preview.
 - `src/app/login/page.tsx` & `src/components/AuthForm.tsx` — Sign In / Create Account tabs preview.
 - `src/app/admin/page.tsx` & `src/components/AdminPreview.tsx` — KPI strip, bookings table, and tariff overview preview.
+
+---
+
+## Phase 2: Database (PostgreSQL on Neon + Prisma 7)
+
+### Plain-language breakdown
+- **PostgreSQL:** The **actual database software** — like a very strict, super-fast filing cabinet with tables, rows, columns, and rules linking them together.
+- **Neon:** The **cloud landlord / host** that runs PostgreSQL for us on the internet for free (so you don't have to install and manage PostgreSQL on your laptop).
+- **Prisma (v7):** The **translator (ORM)** between TypeScript and PostgreSQL. Instead of hand-writing SQL strings everywhere, we describe tables in `prisma/schema.prisma` and call clean TypeScript functions like `prisma.service.findMany()`.
+  - *Why Prisma 7 instead of Prisma 8:* Prisma 8 released in Dec 2026, and Better Auth's official Prisma adapter currently supports Prisma 6 & 7 only.
+- **Pooled vs. Direct URLs:**
+  - `DATABASE_URL` (**pooled**, has `-pooler`): used by our running app to share connections cleanly under traffic.
+  - `DIRECT_URL` (**direct**, no `-pooler`): used by Prisma CLI for migrations and seeding.
+- **Migration (`prisma/migrations/.../migration.sql`):** A saved step-by-step SQL recipe that builds or updates tables safely (like Git history for your database structure).
+- **Seed (`prisma/seed.ts`):** A repeatable script using `upsert` that fills starter rows (8 services, 15 slots, 3 users, 2 bookings, 2 payments) without duplicating data when re-run.
+- **Prisma Studio (`npx prisma studio`):** A visual spreadsheet-like browser UI to inspect your real Neon tables.
+
+### Key files
+- `prisma.config.ts` — Prisma 7 CLI settings (`DIRECT_URL`, schema path, seed command).
+- `prisma/schema.prisma` — blueprint for `User`, `Service`, `Slot`, `Booking`, `Payment`, and enums.
+- `prisma/migrations/20261231054516_init/migration.sql` — exact SQL generated to create all 5 tables.
+- `prisma/seed.ts` — idempotent starter data script.
+- `src/lib/prisma.ts` — singleton Prisma Client using `@prisma/adapter-pg` and `DATABASE_URL`.
+- `.env` (secret, ignored by Git) & `.env.example` (safe placeholder template).
+
+### How data will flow (starting Phase 3)
+`Browser` -> `Next.js API route` -> `Prisma Client (src/lib/prisma.ts)` -> `PostgreSQL on Neon` -> returns JSON -> `Browser updates UI`.

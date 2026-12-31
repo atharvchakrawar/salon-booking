@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum ServiceCategory {
+  HAIR
+  SKIN
+  GROOMING
+  NAILS
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  name      String
+  phone     String?
+  role      UserRole  @default(CUSTOMER)
+  bookings  Booking[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Service {
+  id              String          @id @default(cuid())
+  slug            String          @unique
+  code            String          @unique
+  name            String
+  category        ServiceCategory
+  description     String
+  durationMinutes Int
+  priceInr        Int
+  featured        Boolean         @default(false)
+  isActive        Boolean         @default(true)
+  bookings        Booking[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model Slot {
+  id          String   @id @default(cuid())
+  dateKey     String   // YYYY-MM-DD in IST for easy daily grouping
+  startAt     DateTime // Stored in UTC; represents exact appointment start
+  endAt       DateTime // Stored in UTC
+  label       String   // Human label e.g. "10:00 AM"
+  chairNumber Int      @default(1)
+  isBlocked   Boolean  @default(false)
+  booking     Booking?
+  createdAt   DateTime @default(now())
+
+  @@unique([dateKey, startAt, chairNumber])
+  @@index([dateKey])
+}
+
+model Booking {
+  id        String        @id @default(cuid())
+  reference String        @unique
+  userId    String
+  serviceId String
+  slotId    String        @unique
+  priceInr  Int           // Snapshot of service price when booked
+  status    BookingStatus @default(PENDING_PAYMENT)
+  expiresAt DateTime?     // Used in Phase 5 to expire unpaid holds
+  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  service   Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  slot      Slot          @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  payment   Payment?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  bookingId         String        @unique
+  provider          String        @default("RAZORPAY")
+  providerOrderId   String        @unique
+  providerPaymentId String?       @unique
+  amountPaise       Int           // Razorpay uses paise: Rs 799 = 79900
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
