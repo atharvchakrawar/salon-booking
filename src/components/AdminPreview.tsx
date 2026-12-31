@@ -1,39 +1,121 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Booking,
-  INITIAL_BOOKINGS,
-  SERVICES,
-  formatInr,
-} from "@/lib/mock-data";
+import { useEffect, useState } from "react";
+import { ServiceItem } from "@/components/ServiceCard";
+import { formatInr } from "@/lib/mock-data";
+
+interface AdminBooking {
+  id: string;
+  reference: string;
+  priceInr: number;
+  status: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED";
+  service: { name: string };
+  slot: { dateKey: string; label: string };
+  user: { name: string };
+}
+
+const STATUS_LABELS: Record<AdminBooking["status"], string> = {
+  PENDING_PAYMENT: "Pending Payment",
+  CONFIRMED: "Confirmed",
+  CANCELLED: "Cancelled",
+};
 
 export function AdminPreview() {
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
+  const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAll() {
+      setIsLoading(true);
+      setError("");
+      try {
+        const [bookingsRes, servicesRes] = await Promise.all([
+          fetch("/api/bookings"),
+          fetch("/api/services"),
+        ]);
+        const bookingsData = await bookingsRes.json();
+        const servicesData = await servicesRes.json();
+
+        if (!bookingsRes.ok) {
+          throw new Error(bookingsData.error ?? "Failed to load bookings.");
+        }
+        if (!servicesRes.ok) {
+          throw new Error(servicesData.error ?? "Failed to load services.");
+        }
+
+        if (!cancelled) {
+          setBookings(bookingsData.bookings ?? []);
+          setServices(servicesData.services ?? []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load admin data."
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+    loadAll();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const confirmedCount = bookings.filter(
-    (b) => b.status === "Confirmed"
+    (b) => b.status === "CONFIRMED"
   ).length;
   const pendingCount = bookings.filter(
-    (b) => b.status === "Pending Payment"
+    (b) => b.status === "PENDING_PAYMENT"
   ).length;
   const activeRevenue = bookings
-    .filter((b) => b.status === "Confirmed")
+    .filter((b) => b.status === "CONFIRMED")
     .reduce((sum, b) => sum + b.priceInr, 0);
 
-  function markConfirmed(id: string) {
-    setBookings((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, status: "Confirmed" } : b))
-    );
-    setNotice(`Marked ${id} as Confirmed (preview state only).`);
+  async function updateStatus(
+    booking: AdminBooking,
+    nextStatus: "CONFIRMED" | "CANCELLED"
+  ) {
+    setBusyId(booking.id);
+    setError("");
+    try {
+      const res = await fetch(`/api/bookings/${booking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to update booking.");
+        return;
+      }
+      setBookings((prev) =>
+        prev.map((b) => (b.id === booking.id ? data.booking : b))
+      );
+      setNotice(
+        `${booking.reference} updated to ${STATUS_LABELS[nextStatus]} in Neon.`
+      );
+    } catch {
+      setError("Network error while updating booking.");
+    } finally {
+      setBusyId(null);
+    }
   }
 
-  function refundBooking(id: string) {
-    setBookings((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, status: "Cancelled" } : b))
+  if (isLoading) {
+    return (
+      <div className="border border-hairline p-8">
+        <p className="mono-copy text-muted">
+          Loading ledger & tariffs from Neon PostgreSQL...
+        </p>
+      </div>
     );
-    setNotice(`Simulated refund / cancellation for ${id} (real Razorpay refunds come in Phase 6).`);
   }
 
   return (
@@ -44,7 +126,7 @@ export function AdminPreview() {
           ["Confirmed", String(confirmedCount)],
           ["Pending Payment", String(pendingCount)],
           ["Confirmed Value", formatInr(activeRevenue)],
-          ["Services Listed", String(SERVICES.length)],
+          ["Services Listed", String(services.length)],
         ].map(([label, value], index) => (
           <div
             key={label}
@@ -59,6 +141,13 @@ export function AdminPreview() {
           </div>
         ))}
       </div>
+
+      {error && (
+        <div role="alert" className="border border-ink bg-ground-secondary px-4 py-3">
+          <p className="mono-label text-accent">Error</p>
+          <p className="mono-copy mt-1 text-ink">{error}</p>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -75,7 +164,9 @@ export function AdminPreview() {
           <h2 className="serif-heading text-2xl font-normal text-ink">
             Recent Reservations
           </h2>
-          <span className="mono-label text-muted">Mock Data · Unprotected</span>
+          <span className="mono-label text-muted">
+            Live Neon DB · Role lock in Phase 4
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -96,51 +187,56 @@ export function AdminPreview() {
               </tr>
             </thead>
             <tbody>
-              {bookings.map((booking) => (
-                <tr key={booking.id} className="border-b border-hairline">
-                  <td className="mono-label py-4 pr-4 tabular-nums text-accent">
-                    {booking.id}
-                  </td>
-                  <td className="mono-copy py-4 pr-4 text-ink">
-                    {booking.customerName}
-                  </td>
-                  <td className="mono-copy py-4 pr-4 text-ink-secondary">
-                    {booking.serviceName}
-                  </td>
-                  <td className="mono-copy py-4 pr-4 tabular-nums text-ink-secondary">
-                    {booking.date} · {booking.time}
-                  </td>
-                  <td className="mono-label py-4 pr-4 text-ink">
-                    {booking.status}
-                  </td>
-                  <td className="mono-copy py-4 pr-4 text-right font-bold tabular-nums text-ink">
-                    {formatInr(booking.priceInr)}
-                  </td>
-                  <td className="py-4 text-right">
-                    {booking.status === "Pending Payment" && (
-                      <button
-                        type="button"
-                        onClick={() => markConfirmed(booking.id)}
-                        className="mono-label border border-ink px-3 py-1.5 text-ink hover:bg-ink hover:text-ground"
-                      >
-                        Confirm
-                      </button>
-                    )}
-                    {booking.status === "Confirmed" && (
-                      <button
-                        type="button"
-                        onClick={() => refundBooking(booking.id)}
-                        className="mono-label border border-hairline px-3 py-1.5 text-ink-secondary hover:border-ink hover:text-ink"
-                      >
-                        Refund
-                      </button>
-                    )}
-                    {booking.status === "Cancelled" && (
-                      <span className="mono-label text-muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {bookings.map((booking) => {
+                const isBusy = busyId === booking.id;
+                return (
+                  <tr key={booking.id} className="border-b border-hairline">
+                    <td className="mono-label py-4 pr-4 tabular-nums text-accent">
+                      {booking.reference}
+                    </td>
+                    <td className="mono-copy py-4 pr-4 text-ink">
+                      {booking.user.name}
+                    </td>
+                    <td className="mono-copy py-4 pr-4 text-ink-secondary">
+                      {booking.service.name}
+                    </td>
+                    <td className="mono-copy py-4 pr-4 tabular-nums text-ink-secondary">
+                      {booking.slot.dateKey} · {booking.slot.label}
+                    </td>
+                    <td className="mono-label py-4 pr-4 text-ink">
+                      {STATUS_LABELS[booking.status]}
+                    </td>
+                    <td className="mono-copy py-4 pr-4 text-right font-bold tabular-nums text-ink">
+                      {formatInr(booking.priceInr)}
+                    </td>
+                    <td className="py-4 text-right">
+                      {booking.status === "PENDING_PAYMENT" && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => updateStatus(booking, "CONFIRMED")}
+                          className="mono-label border border-ink px-3 py-1.5 text-ink hover:bg-ink hover:text-ground disabled:opacity-50"
+                        >
+                          Confirm
+                        </button>
+                      )}
+                      {booking.status === "CONFIRMED" && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => updateStatus(booking, "CANCELLED")}
+                          className="mono-label border border-hairline px-3 py-1.5 text-ink-secondary hover:border-ink hover:text-ink disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {booking.status === "CANCELLED" && (
+                        <span className="mono-label text-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -155,7 +251,7 @@ export function AdminPreview() {
         </div>
 
         <div className="border-b border-hairline">
-          {SERVICES.map((service) => (
+          {services.map((service) => (
             <div
               key={service.id}
               className="grid gap-2 border-t border-hairline py-3.5 sm:grid-cols-[140px_1fr_auto] sm:items-baseline"

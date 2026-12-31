@@ -1,60 +1,178 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import {
-  AVAILABLE_DATES,
-  Booking,
-  INITIAL_BOOKINGS,
-  TIME_SLOTS,
-  formatInr,
-} from "@/lib/mock-data";
+import { useEffect, useState } from "react";
+import { AVAILABLE_DATES, formatInr } from "@/lib/mock-data";
+
+interface ApiBooking {
+  id: string;
+  reference: string;
+  priceInr: number;
+  status: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED";
+  service: {
+    id: string;
+    name: string;
+    category: string;
+    durationMinutes: number;
+  };
+  slot: {
+    id: string;
+    dateKey: string;
+    label: string;
+  };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+  };
+}
+
+interface SlotOption {
+  id: string;
+  dateKey: string;
+  label: string;
+  isAvailable: boolean;
+}
+
+const STATUS_LABELS: Record<ApiBooking["status"], string> = {
+  PENDING_PAYMENT: "Pending Payment",
+  CONFIRMED: "Confirmed",
+  CANCELLED: "Cancelled",
+};
 
 export function BookingsManager() {
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [newDate, setNewDate] = useState(AVAILABLE_DATES[0].value);
-  const [newTime, setNewTime] = useState("");
+  const [bookings, setBookings] = useState<ApiBooking[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  function startReschedule(booking: Booking) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [newDate, setNewDate] = useState(AVAILABLE_DATES[0].value);
+  const [availableSlots, setAvailableSlots] = useState<SlotOption[]>([]);
+  const [newSlotId, setNewSlotId] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadBookings() {
+      try {
+        const res = await fetch("/api/bookings");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Failed to load bookings.");
+        if (!cancelled) {
+          setBookings(data.bookings ?? []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Could not load bookings."
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+    loadBookings();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load open slots whenever the reschedule panel is open or date changes
+  useEffect(() => {
+    if (!editingId) return;
+    let cancelled = false;
+    async function loadSlots() {
+      try {
+        const res = await fetch(`/api/slots?date=${newDate}`);
+        const data = await res.json();
+        if (!res.ok) return;
+        if (!cancelled) {
+          const open = (data.slots ?? []).filter(
+            (s: SlotOption) => s.isAvailable
+          );
+          setAvailableSlots(open);
+        }
+      } catch {
+        // Ignore slot fetch error here; user can pick another date
+      }
+    }
+    loadSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [editingId, newDate]);
+
+  function startReschedule(booking: ApiBooking) {
     setEditingId(booking.id);
-    setNewDate(booking.date);
-    setNewTime(booking.time);
+    setNewDate(booking.slot.dateKey);
+    setNewSlotId("");
     setNotice("");
+    setError("");
   }
 
-  function saveReschedule(bookingId: string) {
-    if (!newTime) return;
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bookingId
-          ? { ...item, date: newDate, time: newTime }
-          : item
-      )
+  async function saveReschedule(bookingId: string) {
+    if (!newSlotId) return;
+    setSavingId(bookingId);
+    setError("");
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slotId: newSlotId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not reschedule booking.");
+        return;
+      }
+      setBookings((prev) =>
+        prev.map((item) => (item.id === bookingId ? data.booking : item))
+      );
+      setEditingId(null);
+      setNotice(`Booking ${data.booking.reference} rescheduled in Neon.`);
+    } catch {
+      setError("Network error while rescheduling.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function cancelBooking(booking: ApiBooking) {
+    setSavingId(booking.id);
+    setError("");
+    try {
+      const res = await fetch(`/api/bookings/${booking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CANCELLED" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not cancel booking.");
+        return;
+      }
+      setBookings((prev) =>
+        prev.map((item) => (item.id === booking.id ? data.booking : item))
+      );
+      if (editingId === booking.id) setEditingId(null);
+      setNotice(`Booking ${booking.reference} marked as Cancelled.`);
+    } catch {
+      setError("Network error while cancelling.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="border border-hairline p-8">
+        <p className="mono-copy text-muted">
+          Loading appointments from Neon PostgreSQL...
+        </p>
+      </div>
     );
-    setEditingId(null);
-    setNotice(`Booking ${bookingId} rescheduled (mock state only — resets on refresh).`);
-  }
-
-  function cancelBooking(bookingId: string) {
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bookingId ? { ...item, status: "Cancelled" } : item
-      )
-    );
-    if (editingId === bookingId) setEditingId(null);
-    setNotice(`Booking ${bookingId} marked as Cancelled (mock state only).`);
-  }
-
-  function clearAllForEmptyState() {
-    setBookings([]);
-    setNotice("Cleared local preview list so you can inspect the empty state.");
-  }
-
-  function restoreDemoBookings() {
-    setBookings(INITIAL_BOOKINGS);
-    setNotice("Restored sample bookings.");
   }
 
   if (bookings.length === 0) {
@@ -65,23 +183,16 @@ export function BookingsManager() {
           No appointments recorded yet.
         </h2>
         <p className="mono-copy mx-auto mt-3 max-w-md text-ink-secondary">
-          Once you reserve a chair, it will appear here for rescheduling or
-          cancellation.
+          Once you reserve a chair, it is saved in PostgreSQL and will appear
+          here.
         </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-4">
+        <div className="mt-8 flex justify-center">
           <Link
             href="/book"
             className="mono-label border border-ink bg-ink px-6 py-3 text-ground hover:bg-transparent hover:text-ink"
           >
             Reserve a Chair
           </Link>
-          <button
-            type="button"
-            onClick={restoreDemoBookings}
-            className="mono-label border border-hairline px-6 py-3 text-ink hover:border-ink"
-          >
-            Restore Sample Data
-          </button>
         </div>
       </div>
     );
@@ -89,6 +200,16 @@ export function BookingsManager() {
 
   return (
     <div>
+      {error && (
+        <div
+          role="alert"
+          className="mb-6 border border-ink bg-ground-secondary px-4 py-3"
+        >
+          <p className="mono-label text-accent">Error</p>
+          <p className="mono-copy mt-1 text-ink">{error}</p>
+        </div>
+      )}
+
       {notice && (
         <div
           role="status"
@@ -101,39 +222,35 @@ export function BookingsManager() {
       <div className="border-t border-hairline">
         {bookings.map((booking) => {
           const isEditing = editingId === booking.id;
-          const isCancelled = booking.status === "Cancelled";
-          const slotsForDate = TIME_SLOTS.filter(
-            (slot) => slot.date === newDate && slot.isAvailable
-          );
+          const isCancelled = booking.status === "CANCELLED";
+          const isBusy = savingId === booking.id;
 
           return (
-            <article
-              key={booking.id}
-              className="border-b border-hairline py-6"
-            >
-              <div className="grid gap-4 lg:grid-cols-[150px_1fr_auto] lg:items-baseline">
+            <article key={booking.id} className="border-b border-hairline py-6">
+              <div className="grid gap-4 lg:grid-cols-[160px_1fr_auto] lg:items-baseline">
                 <div>
                   <p className="mono-label tabular-nums text-accent">
-                    {booking.id}
+                    {booking.reference}
                   </p>
                   <p
                     className={`mono-label mt-1 ${
                       isCancelled ? "text-muted line-through" : "text-ink"
                     }`}
                   >
-                    {booking.status}
+                    {STATUS_LABELS[booking.status]}
                   </p>
                 </div>
 
                 <div>
                   <h2 className="serif-heading text-2xl font-normal text-ink">
-                    {booking.serviceName}
+                    {booking.service.name}
                   </h2>
                   <p className="mono-copy mt-1 tabular-nums text-ink-secondary">
-                    {booking.date} · {booking.time} · {formatInr(booking.priceInr)}
+                    {booking.slot.dateKey} · {booking.slot.label} ·{" "}
+                    {formatInr(booking.priceInr)}
                   </p>
                   <p className="mono-label mt-1 text-muted">
-                    {booking.customerName} · {booking.customerEmail}
+                    {booking.user.name} · {booking.user.email}
                   </p>
                 </div>
 
@@ -142,19 +259,21 @@ export function BookingsManager() {
                     <>
                       <button
                         type="button"
+                        disabled={isBusy}
                         onClick={() =>
                           isEditing
                             ? setEditingId(null)
                             : startReschedule(booking)
                         }
-                        className="mono-label border border-hairline px-4 py-2 text-ink hover:border-ink"
+                        className="mono-label border border-hairline px-4 py-2 text-ink hover:border-ink disabled:opacity-50"
                       >
                         {isEditing ? "Close" : "Reschedule"}
                       </button>
                       <button
                         type="button"
-                        onClick={() => cancelBooking(booking.id)}
-                        className="mono-label border border-hairline px-4 py-2 text-ink-secondary hover:border-ink hover:text-ink"
+                        disabled={isBusy}
+                        onClick={() => cancelBooking(booking)}
+                        className="mono-label border border-hairline px-4 py-2 text-ink-secondary hover:border-ink hover:text-ink disabled:opacity-50"
                       >
                         Cancel
                       </button>
@@ -173,7 +292,7 @@ export function BookingsManager() {
                       value={newDate}
                       onChange={(e) => {
                         setNewDate(e.target.value);
-                        setNewTime("");
+                        setNewSlotId("");
                       }}
                       className="mono-copy mt-2 w-full border border-hairline bg-ground px-3 py-2 text-ink"
                     >
@@ -190,14 +309,14 @@ export function BookingsManager() {
                       Open Time
                     </label>
                     <select
-                      value={newTime}
-                      onChange={(e) => setNewTime(e.target.value)}
+                      value={newSlotId}
+                      onChange={(e) => setNewSlotId(e.target.value)}
                       className="mono-copy mt-2 w-full border border-hairline bg-ground px-3 py-2 text-ink"
                     >
-                      <option value="">Choose slot</option>
-                      {slotsForDate.map((slot) => (
-                        <option key={slot.id} value={slot.time}>
-                          {slot.time}
+                      <option value="">Choose open slot</option>
+                      {availableSlots.map((slot) => (
+                        <option key={slot.id} value={slot.id}>
+                          {slot.label}
                         </option>
                       ))}
                     </select>
@@ -206,11 +325,11 @@ export function BookingsManager() {
                   <div className="flex items-end">
                     <button
                       type="button"
-                      disabled={!newTime}
+                      disabled={!newSlotId || isBusy}
                       onClick={() => saveReschedule(booking.id)}
                       className="mono-label w-full border border-ink bg-ink px-4 py-2.5 text-ground hover:bg-transparent hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      Save New Slot
+                      {isBusy ? "Saving..." : "Save New Slot"}
                     </button>
                   </div>
                 </div>
@@ -218,19 +337,6 @@ export function BookingsManager() {
             </article>
           );
         })}
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-        <p className="mono-copy text-muted">
-          Mock preview: changes stay in browser memory only.
-        </p>
-        <button
-          type="button"
-          onClick={clearAllForEmptyState}
-          className="mono-label border-b border-hairline pb-0.5 text-muted hover:border-ink hover:text-ink"
-        >
-          Preview empty state
-        </button>
       </div>
     </div>
   );

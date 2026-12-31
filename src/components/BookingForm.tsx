@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import {
-  AVAILABLE_DATES,
-  SERVICES,
-  TIME_SLOTS,
-  formatInr,
-} from "@/lib/mock-data";
+import { useEffect, useState } from "react";
+import { ServiceItem } from "@/components/ServiceCard";
+import { AVAILABLE_DATES, formatInr } from "@/lib/mock-data";
+
+interface SlotItem {
+  id: string;
+  dateKey: string;
+  label: string;
+  isAvailable: boolean;
+}
 
 interface BookingFormProps {
   initialServiceId?: string;
@@ -16,7 +19,7 @@ interface BookingFormProps {
 interface Confirmation {
   reference: string;
   serviceName: string;
-  dateLabel: string;
+  dateKey: string;
   time: string;
   durationMinutes: number;
   priceInr: number;
@@ -25,27 +28,85 @@ interface Confirmation {
 }
 
 export function BookingForm({ initialServiceId }: BookingFormProps) {
-  const defaultService =
-    SERVICES.find((s) => s.id === initialServiceId) ?? SERVICES[0];
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [slots, setSlots] = useState<SlotItem[]>([]);
+  const [loadingServices, setLoadingServices] = useState(true);
+  const [loadingSlots, setLoadingSlots] = useState(true);
 
-  const [serviceId, setServiceId] = useState(defaultService.id);
+  const [serviceId, setServiceId] = useState("");
   const [date, setDate] = useState(AVAILABLE_DATES[0].value);
   const [slotId, setSlotId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
 
-  // Learning toggle so you can experience a real-looking error state.
-  const [simulateError, setSimulateError] = useState(false);
-
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
-  const selectedService =
-    SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
-  const slotsForDate = TIME_SLOTS.filter((slot) => slot.date === date);
-  const selectedSlot = slotsForDate.find((slot) => slot.id === slotId);
+  // Load real services from GET /api/services
+  useEffect(() => {
+    let cancelled = false;
+    async function loadServices() {
+      setLoadingServices(true);
+      try {
+        const res = await fetch("/api/services");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Failed to load services.");
+        const list: ServiceItem[] = data.services ?? [];
+        if (!cancelled) {
+          setServices(list);
+          const matched = list.find(
+            (s) => s.id === initialServiceId || s.slug === initialServiceId
+          );
+          setServiceId((matched ?? list[0])?.id ?? "");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Could not load services."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingServices(false);
+      }
+    }
+    loadServices();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialServiceId]);
+
+  // Load real slots from GET /api/slots?date=...
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSlots() {
+      setLoadingSlots(true);
+      try {
+        const res = await fetch(`/api/slots?date=${date}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Failed to load slots.");
+        if (!cancelled) {
+          setSlots(data.slots ?? []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Could not load time slots."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingSlots(false);
+      }
+    }
+    loadSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [date, confirmation]);
+
+  const selectedService = services.find((s) => s.id === serviceId);
+  const selectedSlot = slots.find((slot) => slot.id === slotId);
   const selectedDateLabel =
     AVAILABLE_DATES.find((d) => d.value === date)?.label ?? date;
 
@@ -55,53 +116,55 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
     setErrorMessage("");
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
 
-    // Client-side validation (server validation with Zod comes in Phase 3!)
-    if (!selectedSlot) {
+    if (!serviceId) {
+      setErrorMessage("Please wait for services to load.");
+      return;
+    }
+    if (!slotId) {
       setErrorMessage("Please choose an open time slot before continuing.");
-      return;
-    }
-    if (customerName.trim().length < 2) {
-      setErrorMessage("Please enter your full name (at least 2 characters).");
-      return;
-    }
-    if (!customerEmail.includes("@") || !customerEmail.includes(".")) {
-      setErrorMessage("Please enter a valid email address.");
-      return;
-    }
-    if (customerPhone.replace(/\D/g, "").length < 10) {
-      setErrorMessage("Please enter a valid 10-digit phone number.");
       return;
     }
 
     setIsSubmitting(true);
+    try {
+      const response = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceId,
+          slotId,
+          customerName,
+          customerEmail,
+          customerPhone,
+        }),
+      });
 
-    // Fake network delay to demonstrate a loading state.
-    window.setTimeout(() => {
-      setIsSubmitting(false);
-
-      if (simulateError) {
-        setErrorMessage(
-          "Could not hold that chair right now (simulated server error). Please uncheck the test toggle and try again."
-        );
+      const data = await response.json();
+      if (!response.ok) {
+        setErrorMessage(data.error ?? "Could not create booking.");
         return;
       }
 
-      const refNumber = Math.floor(1100 + Math.random() * 8800);
+      const b = data.booking;
       setConfirmation({
-        reference: `BK-${refNumber}`,
-        serviceName: selectedService.name,
-        dateLabel: selectedDateLabel,
-        time: selectedSlot.time,
-        durationMinutes: selectedService.durationMinutes,
-        priceInr: selectedService.priceInr,
-        customerName: customerName.trim(),
-        customerEmail: customerEmail.trim(),
+        reference: b.reference,
+        serviceName: b.service.name,
+        dateKey: b.slot.dateKey,
+        time: b.slot.label,
+        durationMinutes: b.service.durationMinutes,
+        priceInr: b.priceInr,
+        customerName: b.user.name,
+        customerEmail: b.user.email,
       });
-    }, 900);
+    } catch {
+      setErrorMessage("Network error while saving booking. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function handleReset() {
@@ -114,22 +177,22 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
     return (
       <div className="border border-hairline bg-ground-secondary/40 p-6 sm:p-10">
         <p className="mono-label text-accent">
-          Ledger Entry Recorded (Mock Only)
+          Saved in PostgreSQL · Status: Pending Payment
         </p>
         <h2 className="serif-heading mt-3 text-3xl font-normal text-ink">
-          Chair reserved for{" "}
+          Chair held for{" "}
           <span className="serif-accent">{confirmation.customerName}</span>.
         </h2>
         <p className="mono-copy mt-3 text-ink-secondary">
-          No database write or payment happened yet — in Phases 2 to 6 this form
-          will save to PostgreSQL and open Razorpay test checkout.
+          This reservation is now stored in your Neon database — refresh the
+          page or visit My Bookings to see it persist.
         </p>
 
         <dl className="mt-8 border-t border-hairline">
           {[
             ["Reference", confirmation.reference],
             ["Service", confirmation.serviceName],
-            ["Date & Time", `${confirmation.dateLabel} · ${confirmation.time}`],
+            ["Date & Time", `${confirmation.dateKey} · ${confirmation.time}`],
             ["Duration", `${confirmation.durationMinutes} MIN`],
             ["Tariff", formatInr(confirmation.priceInr)],
             ["Email", confirmation.customerEmail],
@@ -182,11 +245,13 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
             </label>
             <select
               id="service-select"
+              disabled={loadingServices}
               value={serviceId}
               onChange={(e) => setServiceId(e.target.value)}
               className="mono-copy w-full border border-hairline bg-ground px-4 py-3 text-ink outline-none focus:border-accent"
             >
-              {SERVICES.map((service) => (
+              {loadingServices && <option>Loading services from Neon...</option>}
+              {services.map((service) => (
                 <option key={service.id} value={service.id}>
                   {service.code} — {service.name} ({service.durationMinutes} min
                   · {formatInr(service.priceInr)})
@@ -224,33 +289,37 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
         {/* Step 3: Time slot */}
         <fieldset>
           <legend className="mono-label text-accent">03 · Open Slot</legend>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {slotsForDate.map((slot) => {
-              const isSelected = slotId === slot.id;
-              return (
-                <button
-                  key={slot.id}
-                  type="button"
-                  disabled={!slot.isAvailable}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setSlotId(slot.id);
-                    setErrorMessage("");
-                  }}
-                  className={`mono-label border px-4 py-3 tabular-nums transition-colors ${
-                    !slot.isAvailable
-                      ? "cursor-not-allowed border-hairline bg-ground-secondary/40 text-muted line-through"
-                      : isSelected
-                        ? "border-accent bg-ground-secondary text-ink"
-                        : "border-hairline bg-transparent text-ink hover:border-ink"
-                  }`}
-                >
-                  {slot.time}
-                  {!slot.isAvailable ? " · Full" : ""}
-                </button>
-              );
-            })}
-          </div>
+          {loadingSlots ? (
+            <p className="mono-copy mt-3 text-muted">Loading open slots...</p>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {slots.map((slot) => {
+                const isSelected = slotId === slot.id;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    disabled={!slot.isAvailable}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSlotId(slot.id);
+                      setErrorMessage("");
+                    }}
+                    className={`mono-label border px-4 py-3 tabular-nums transition-colors ${
+                      !slot.isAvailable
+                        ? "cursor-not-allowed border-hairline bg-ground-secondary/40 text-muted line-through"
+                        : isSelected
+                          ? "border-accent bg-ground-secondary text-ink"
+                          : "border-hairline bg-transparent text-ink hover:border-ink"
+                    }`}
+                  >
+                    {slot.label}
+                    {!slot.isAvailable ? " · Full" : ""}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </fieldset>
 
         {/* Step 4: Guest details */}
@@ -306,19 +375,6 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
               />
             </div>
           </div>
-
-          {/* Learning toggle for testing the error state */}
-          <label className="flex cursor-pointer items-center gap-3 border border-hairline bg-ground-secondary/40 px-4 py-3">
-            <input
-              type="checkbox"
-              checked={simulateError}
-              onChange={(e) => setSimulateError(e.target.checked)}
-              className="h-4 w-4 accent-[#141C2B]"
-            />
-            <span className="mono-label text-ink-secondary">
-              Simulate server error on submit (to test error state)
-            </span>
-          </label>
         </fieldset>
 
         {/* Inline Error Message */}
@@ -344,7 +400,7 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
             <div className="border-b border-hairline pb-3">
               <dt className="mono-label text-muted">Service</dt>
               <dd className="serif-heading mt-1 text-xl text-ink">
-                {selectedService.name}
+                {selectedService ? selectedService.name : "—"}
               </dd>
             </div>
             <div className="flex justify-between border-b border-hairline pb-3">
@@ -356,33 +412,33 @@ export function BookingForm({ initialServiceId }: BookingFormProps) {
             <div className="flex justify-between border-b border-hairline pb-3">
               <dt className="mono-label text-muted">Time</dt>
               <dd className="mono-copy tabular-nums text-ink">
-                {selectedSlot ? selectedSlot.time : "—"}
+                {selectedSlot ? selectedSlot.label : "—"}
               </dd>
             </div>
             <div className="flex justify-between border-b border-hairline pb-3">
               <dt className="mono-label text-muted">Duration</dt>
               <dd className="mono-copy tabular-nums text-ink">
-                {selectedService.durationMinutes} MIN
+                {selectedService ? `${selectedService.durationMinutes} MIN` : "—"}
               </dd>
             </div>
             <div className="flex items-baseline justify-between pt-1">
               <dt className="mono-label text-ink">Total Tariff</dt>
               <dd className="mono-copy text-base font-bold tabular-nums text-ink">
-                {formatInr(selectedService.priceInr)}
+                {selectedService ? formatInr(selectedService.priceInr) : "—"}
               </dd>
             </div>
           </dl>
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || loadingServices}
             className="mono-label mt-6 w-full border border-ink bg-ink px-5 py-3.5 text-ground transition-colors hover:bg-transparent hover:text-ink disabled:cursor-wait disabled:opacity-60"
           >
-            {isSubmitting ? "Checking chair ledger..." : "Confirm Reservation"}
+            {isSubmitting ? "Saving to Neon..." : "Confirm Reservation"}
           </button>
 
           <p className="mono-copy mt-4 text-muted">
-            Phase 1 preview: no real payment is collected yet.
+            Validated on the server with Zod; price read from PostgreSQL.
           </p>
         </div>
       </aside>

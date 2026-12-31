@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { CutDemonstration } from "@/components/CutDemonstration";
 import { MotionController } from "@/components/MotionController";
 import { SpreadWordmark } from "@/components/SpreadWordmark";
@@ -7,11 +8,21 @@ import {
   ARGUMENT_ROWS,
   MATERIAL_ROWS,
   SALON_INFO,
-  SERVICES,
   formatInr,
 } from "@/lib/mock-data";
+import { prisma } from "@/lib/prisma";
 
-export default function HomePage() {
+export default async function HomePage() {
+  await connection();
+  const services = await prisma.service.findMany({
+    where: { isActive: true },
+    orderBy: { code: "asc" },
+  });
+
+  const prices = services.map((s) => s.priceInr);
+  const minPrice = prices.length ? Math.min(...prices) : 499;
+  const maxPrice = prices.length ? Math.max(...prices) : 3499;
+
   return (
     <div className="relative bg-ground text-ink">
       <MotionController />
@@ -69,13 +80,13 @@ export default function HomePage() {
             <div>
               <p className="mono-label text-muted">Tariff Range</p>
               <p className="mono-copy mt-1 tabular-nums text-ink">
-                ₹499 – ₹3,499
+                {formatInr(minPrice)} – {formatInr(maxPrice)}
               </p>
             </div>
             <div>
               <p className="mono-label text-muted">Services</p>
               <p className="mono-copy mt-1 tabular-nums text-ink">
-                {SERVICES.length} Listed
+                {services.length} Listed
               </p>
             </div>
           </div>
@@ -191,7 +202,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 5. MEASUREMENTS / TARIFF LEDGER — single column of hairline-ruled rows */}
+      {/* 5. MEASUREMENTS / TARIFF LEDGER — live from Neon PostgreSQL */}
       <section className="relative z-10 border-t border-hairline bg-ground">
         <div className="mx-auto max-w-[1400px] px-5 py-20 sm:px-8 lg:py-28">
           <div className="reveal flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -213,10 +224,10 @@ export default function HomePage() {
           </div>
 
           <div className="reveal mt-10 border-t border-hairline">
-            {SERVICES.map((service) => (
+            {services.map((service) => (
               <Link
                 key={service.id}
-                href={`/book?service=${service.id}`}
+                href={`/book?service=${service.slug}`}
                 className="group grid gap-3 border-b border-hairline py-5 transition-colors hover:bg-ground-secondary/50 sm:grid-cols-[160px_1fr_auto] sm:items-baseline sm:px-2"
               >
                 <span className="mono-label text-accent">
@@ -252,9 +263,9 @@ export default function HomePage() {
                 Take the next <span className="serif-accent">quiet hour</span>.
               </h2>
               <p className="mono-copy mt-4 text-ink-secondary">
-                {SALON_INFO.hours} · {SALON_INFO.city} · {SALON_INFO.phone}. No
-                real charge in Phase 1 — Razorpay test checkout connects in
-                Phase 6.
+                {SALON_INFO.hours} · {SALON_INFO.city} · {SALON_INFO.phone}.
+                Bookings now save directly to PostgreSQL; Razorpay test
+                checkout connects in Phase 6.
               </p>
             </div>
 

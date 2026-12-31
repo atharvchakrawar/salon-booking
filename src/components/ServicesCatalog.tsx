@@ -1,26 +1,54 @@
 "use client";
 
-import { useState } from "react";
-import { ServiceCard } from "@/components/ServiceCard";
-import { SERVICES, ServiceCategory } from "@/lib/mock-data";
+import { useEffect, useState } from "react";
+import { ServiceCard, ServiceItem } from "@/components/ServiceCard";
 
-const CATEGORIES: Array<"All" | ServiceCategory> = [
-  "All",
-  "Hair",
-  "Skin",
-  "Grooming",
-  "Nails",
-];
+const CATEGORIES = ["ALL", "HAIR", "SKIN", "GROOMING", "NAILS"] as const;
+type CategoryFilter = (typeof CATEGORIES)[number];
 
 export function ServicesCatalog() {
-  const [selectedCategory, setSelectedCategory] = useState<
-    "All" | ServiceCategory
-  >("All");
+  const [selectedCategory, setSelectedCategory] =
+    useState<CategoryFilter>("ALL");
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const filteredServices =
-    selectedCategory === "All"
-      ? SERVICES
-      : SERVICES.filter((service) => service.category === selectedCategory);
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadServices() {
+      setIsLoading(true);
+      setError("");
+      try {
+        const query =
+          selectedCategory === "ALL" ? "" : `?category=${selectedCategory}`;
+        const response = await fetch(`/api/services${query}`);
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error ?? "Failed to load services.");
+        }
+        if (!cancelled) {
+          setServices(data.services ?? []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Could not load services."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadServices();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCategory]);
 
   return (
     <div>
@@ -52,16 +80,31 @@ export function ServicesCatalog() {
         </div>
 
         <p className="mono-label tabular-nums text-muted">
-          Showing {filteredServices.length} of {SERVICES.length}
+          {isLoading ? "Loading..." : `Showing ${services.length}`}
         </p>
       </div>
 
+      {error && (
+        <div role="alert" className="mt-8 border border-ink bg-ground-secondary p-4">
+          <p className="mono-label text-accent">Error</p>
+          <p className="mono-copy mt-1 text-ink">{error}</p>
+        </div>
+      )}
+
+      {!isLoading && !error && services.length === 0 && (
+        <div className="mt-8 border border-hairline p-8 text-center">
+          <p className="mono-copy text-muted">No services found in this category.</p>
+        </div>
+      )}
+
       {/* Responsive service ledger grid */}
-      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredServices.map((service) => (
-          <ServiceCard key={service.id} service={service} />
-        ))}
-      </div>
+      {!error && (
+        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {services.map((service) => (
+            <ServiceCard key={service.id} service={service} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

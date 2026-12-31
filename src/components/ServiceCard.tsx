@@ -1,8 +1,19 @@
 import Link from "next/link";
-import { Service, formatInr } from "@/lib/mock-data";
+import { formatInr } from "@/lib/mock-data";
+
+export interface ServiceItem {
+  id: string;
+  slug: string;
+  code: string;
+  name: string;
+  category: string;
+  description: string;
+  durationMinutes: number;
+  priceInr: number;
+}
 
 interface ServiceCardProps {
-  service: Service;
+  service: ServiceItem;
 }
 
 export function ServiceCard({ service }: ServiceCardProps) {
@@ -29,7 +40,7 @@ export function ServiceCard({ service }: ServiceCardProps) {
           {formatInr(service.priceInr)}
         </span>
         <Link
-          href={`/book?service=${service.id}`}
+          href={`/book?service=${service.slug}`}
           className="mono-label border border-ink px-4 py-2 text-ink transition-colors hover:bg-ink hover:text-ground"
         >
           Reserve →

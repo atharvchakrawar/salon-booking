@@ -102,3 +102,26 @@
 
 ### How data will flow (starting Phase 3)
 `Browser` -> `Next.js API route` -> `Prisma Client (src/lib/prisma.ts)` -> `PostgreSQL on Neon` -> returns JSON -> `Browser updates UI`.
+
+---
+
+## Phase 3: REST API & CRUD (Connected to Neon)
+
+### What we learned
+- **Why we need a REST API:** The browser runs on the user's device, so it can never safely hold database passwords or run SQL directly. Instead, it sends HTTP requests (`GET`, `POST`, `PATCH`, `DELETE`) to our Next.js API routes on the server.
+- **CRUD:** **C**reate (`POST` -> `201`), **R**ead (`GET` -> `200`), **U**pdate (`PATCH` -> `200`), **D**elete (`DELETE` -> `200`).
+- **Status codes:** `200` OK, `201` Created, `400` Bad Request (invalid input), `404` Not Found, `409` Conflict (slot already taken / duplicate), `500` Server Error.
+- **Zod (`4.6.7`):** Our server-side "bouncer" (`src/lib/validators.ts`). Checks every incoming JSON body before it touches PostgreSQL, even if someone skips the webpage and sends raw requests.
+- **Never trust client prices:** `POST /api/bookings` looks up `service.priceInr` directly from Neon in PostgreSQL — the browser only sends `serviceId` and `slotId`.
+
+### How data flows now
+`Browser (/book, /services, /bookings, /admin)` -> `HTTP fetch(/api/...)` -> `Next.js API Route (Zod validation)` -> `Prisma Client` -> `PostgreSQL on Neon` -> `JSON response` -> `Browser updates UI` (and survives page refreshes!).
+
+### Key files
+- `src/lib/validators.ts` — Zod validation schemas for services and bookings.
+- `src/app/api/services/route.ts` — `GET` (with `?category=`) and `POST /api/services`.
+- `src/app/api/services/[id]/route.ts` — `GET`, `PATCH`, and `DELETE` (archives if bookings exist).
+- `src/app/api/slots/route.ts` — `GET /api/slots?date=YYYY-MM-DD` with live availability.
+- `src/app/api/bookings/route.ts` — `GET` and `POST /api/bookings`.
+- `src/app/api/bookings/[id]/route.ts` — `GET`, `PATCH` (reschedule / status), `DELETE`.
+- `src/app/page.tsx`, `ServicesCatalog.tsx`, `BookingForm.tsx`, `BookingsManager.tsx`, `AdminPreview.tsx` — connected to live Neon data.
